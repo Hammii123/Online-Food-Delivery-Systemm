@@ -1,0 +1,229 @@
+CREATE TABLE Users (
+    user_id NUMBER PRIMARY KEY,
+    name VARCHAR2(100),
+    phone VARCHAR2(15),
+    address VARCHAR2(200)
+);
+
+CREATE TABLE FoodItems (
+    item_id NUMBER PRIMARY KEY,
+    item_name VARCHAR2(100),
+    price NUMBER
+);
+
+CREATE TABLE Orders (
+    order_id NUMBER PRIMARY KEY,
+    user_id NUMBER,
+    item_id NUMBER,
+    quantity NUMBER,
+    order_date DATE,
+    total_amount NUMBER,
+    customer_address VARCHAR2(200),
+    status VARCHAR2(50),
+
+    FOREIGN KEY (user_id) REFERENCES Users(user_id),
+    FOREIGN KEY (item_id) REFERENCES FoodItems(item_id)
+);
+
+CREATE TABLE OrderDetails (
+    order_detail_id NUMBER PRIMARY KEY,
+    order_id NUMBER,
+    item_id NUMBER,
+    quantity NUMBER,
+    subtotal NUMBER,
+
+    FOREIGN KEY (order_id) REFERENCES Orders(order_id),
+    FOREIGN KEY (item_id) REFERENCES FoodItems(item_id)
+);
+
+CREATE TABLE Payments (
+    payment_id NUMBER PRIMARY KEY,
+    order_id NUMBER,
+    payment_date DATE,
+    amount NUMBER,
+    payment_status VARCHAR2(50),
+
+    FOREIGN KEY (order_id) REFERENCES Orders(order_id)
+);
+
+CREATE TABLE Delivery (
+    delivery_id NUMBER PRIMARY KEY,
+    order_id NUMBER,
+    delivery_address VARCHAR2(200),
+    status VARCHAR2(50),
+    rider_name VARCHAR2(100),
+
+    FOREIGN KEY (order_id) REFERENCES Orders(order_id)
+);
+
+CREATE TABLE Reviews (
+    review_id NUMBER PRIMARY KEY,
+    user_id NUMBER,
+    order_id NUMBER,
+    rating NUMBER,
+    comment VARCHAR2(200),
+
+    FOREIGN KEY (user_id) REFERENCES Users(user_id),
+    FOREIGN KEY (order_id) REFERENCES Orders(order_id)
+);
+
+
+CREATE SEQUENCE users_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE food_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE orders_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE orderdetails_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE payments_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE delivery_seq START WITH 1 INCREMENT BY 1;
+CREATE SEQUENCE reviews_seq START WITH 1 INCREMENT BY 1;
+
+
+INSERT INTO Users VALUES (users_seq.NEXTVAL, 'Ali', '03001234567', 'Abbottabad');
+INSERT INTO Users VALUES (users_seq.NEXTVAL, 'Sara', '03007654321', 'Islamabad');
+
+INSERT INTO FoodItems VALUES (food_seq.NEXTVAL, 'Pizza', 1200);
+INSERT INTO FoodItems VALUES (food_seq.NEXTVAL, 'Burger', 500);
+INSERT INTO FoodItems VALUES (food_seq.NEXTVAL, 'Pasta', 800);
+
+INSERT INTO Orders 
+VALUES (orders_seq.NEXTVAL, 1, 1, 2, SYSDATE, NULL, 'Abbottabad', 'Pending');
+
+
+CREATE OR REPLACE TRIGGER trg_subtotal
+BEFORE INSERT ON OrderDetails
+FOR EACH ROW
+DECLARE
+    p NUMBER;
+BEGIN
+    SELECT price INTO p 
+    FROM FoodItems 
+    WHERE item_id = :NEW.item_id;
+
+    :NEW.subtotal := p * :NEW.quantity;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_payment_auto
+AFTER INSERT ON Orders
+FOR EACH ROW
+BEGIN
+    INSERT INTO Payments(payment_id, order_id, payment_date, amount, payment_status)
+    VALUES (
+        payments_seq.NEXTVAL,
+        :NEW.order_id,
+        SYSDATE,
+        :NEW.total_amount,
+        'Pending'
+    );
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_order_history
+AFTER INSERT ON Orders
+FOR EACH ROW
+DECLARE
+    p NUMBER;
+BEGIN
+    SELECT price INTO p
+    FROM FoodItems
+    WHERE item_id = :NEW.item_id;
+
+    INSERT INTO OrderDetails
+    VALUES (
+        orderdetails_seq.NEXTVAL,
+        :NEW.order_id,
+        :NEW.item_id,
+        :NEW.quantity,
+        p * :NEW.quantity
+    );
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_users_id
+BEFORE INSERT ON Users
+FOR EACH ROW
+BEGIN
+    SELECT users_seq.NEXTVAL INTO :NEW.user_id FROM dual;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_food_id
+BEFORE INSERT ON FoodItems
+FOR EACH ROW
+BEGIN
+    SELECT food_seq.NEXTVAL INTO :NEW.item_id FROM dual;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_orders_id
+BEFORE INSERT ON Orders
+FOR EACH ROW
+BEGIN
+    SELECT orders_seq.NEXTVAL INTO :NEW.order_id FROM dual;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_delivery_id
+BEFORE INSERT ON Delivery
+FOR EACH ROW
+BEGIN
+    SELECT delivery_seq.NEXTVAL INTO :NEW.delivery_id FROM dual;
+END;
+/
+
+CREATE OR REPLACE TRIGGER trg_reviews_id
+BEFORE INSERT ON Reviews
+FOR EACH ROW
+BEGIN
+    SELECT reviews_seq.NEXTVAL INTO :NEW.review_id FROM dual;
+END;
+/
+
+
+CREATE OR REPLACE VIEW Order_View AS
+SELECT 
+    o.order_id,
+    u.name AS customer,
+    f.item_name,
+    o.quantity,
+    o.total_amount,
+    o.order_date
+FROM Orders o
+JOIN Users u ON o.user_id = u.user_id
+JOIN FoodItems f ON o.item_id = f.item_id;
+
+
+SELECT name
+FROM Users
+WHERE user_id IN (
+    SELECT user_id FROM Orders
+    WHERE total_amount > 1000
+);
+
+
+SELECT u.name, o.order_id
+FROM Users u
+JOIN Orders o ON u.user_id = o.user_id;
+
+
+SELECT u.name, o.order_id
+FROM Users u
+LEFT JOIN Orders o ON u.user_id = o.user_id;
+
+
+SELECT u.name, o.order_id
+FROM Users u
+RIGHT JOIN Orders o ON u.user_id = o.user_id;
+
+
+CREATE MATERIALIZED VIEW Daily_Sales
+BUILD IMMEDIATE
+REFRESH ON COMMIT
+AS
+SELECT 
+    payment_date,
+    SUM(amount) AS total_sales
+FROM Payments
+GROUP BY payment_date;
+UPDATE Delivery
+SET status = 'Delivered'
+WHERE delivery_id = 1;
